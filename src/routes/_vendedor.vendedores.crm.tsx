@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
 import { toast } from "sonner";
+import { AndreaVisitApproval } from "@/components/crm/AndreaVisitApproval";
 import {
   DndContext,
   DragEndEvent,
@@ -251,6 +252,10 @@ function CrmPage() {
 
     return deals;
   }, [deals, isAdmin, sellerFilter, user?.id]);
+
+  const visitLabels = useMemo(() => new Map(
+    scopedDeals.map((deal) => [deal.id, { lead: deal.leads?.full_name, property: deal.properties?.title }] as const),
+  ), [scopedDeals]);
 
   const filteredDeals = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -617,6 +622,10 @@ function CrmPage() {
           </button>
         </div>
       </div>
+
+      {user && import.meta.env.VITE_ANDREA_VISIT_APPROVAL === "true" && (
+        <AndreaVisitApproval key={user.id} labels={visitLabels} />
+      )}
 
       <div className="grid md:grid-cols-4 gap-4 mb-6">
         <Metric
