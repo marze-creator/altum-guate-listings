@@ -3,6 +3,8 @@ import { useEffect, useMemo, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
 import { toast } from "sonner";
+import { AndreaVisitApproval } from "@/components/crm/AndreaVisitApproval";
+import { isAndreaVisitPilotEnabled } from "@/components/crm/andrea-visit-pilot";
 import {
   DndContext,
   DragEndEvent,
@@ -78,6 +80,17 @@ export const Route = createFileRoute("/_vendedor/vendedores/crm")({
 
 function CrmPage() {
   const { user, isAdmin } = useAuth();
+  const [visitPilotEnabled, setVisitPilotEnabled] = useState(false);
+  useEffect(() => {
+    setVisitPilotEnabled(isAndreaVisitPilotEnabled({
+      enabled: import.meta.env.VITE_ANDREA_VISIT_APPROVAL,
+      pageOrigin: window.location.origin,
+      previewOrigin: import.meta.env.VITE_ANDREA_VISIT_PILOT_ORIGIN,
+      dbUrl: import.meta.env.VITE_SUPABASE_URL,
+      dbRef: import.meta.env.VITE_ANDREA_VISIT_PILOT_DB_REF,
+      dbKey: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY,
+    }));
+  }, []);
 
   const [stages, setStages] = useState<CrmStage[]>([]);
   const [deals, setDeals] = useState<CrmDeal[]>([]);
@@ -251,6 +264,10 @@ function CrmPage() {
 
     return deals;
   }, [deals, isAdmin, sellerFilter, user?.id]);
+
+  const visitLabels = useMemo(() => new Map(
+    scopedDeals.map((deal) => [deal.id, { lead: deal.leads?.full_name, property: deal.properties?.title }] as const),
+  ), [scopedDeals]);
 
   const filteredDeals = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -617,6 +634,10 @@ function CrmPage() {
           </button>
         </div>
       </div>
+
+      {user && visitPilotEnabled && (
+        <AndreaVisitApproval key={user.id} labels={visitLabels} />
+      )}
 
       <div className="grid md:grid-cols-4 gap-4 mb-6">
         <Metric
