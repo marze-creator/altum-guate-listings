@@ -121,7 +121,7 @@ export function AndreaVisitApproval({ labels }: { labels: Map<string, DealLabel>
       setRetryOnly(false);
       setNotice(
         intent.decision === "approve"
-          ? "Visita aprobada en el CRM. Aquí no se confirma el envío al cliente."
+          ? "Aprobada en el CRM. Falta registrar y verificar el evento en el calendario de visitas; todavía no está agendada."
           : "Solicitud rechazada en el CRM.",
       );
       void load();
@@ -144,7 +144,7 @@ export function AndreaVisitApproval({ labels }: { labels: Map<string, DealLabel>
             <CalendarDays size={19} aria-hidden="true" /> Solicitudes de visita de Andrea
           </h2>
           <p className="mt-1 text-sm text-muted-foreground">
-            Solo visitas presenciales asignadas a ti. Las llamadas siguen en su flujo de atención habitual.
+            Piloto de visitas presenciales. Solo aparecen las solicitudes asignadas a tu cuenta de prueba.
           </p>
         </div>
         <button type="button" disabled={loading || busy} onClick={() => void load()} className={neutralButton}>

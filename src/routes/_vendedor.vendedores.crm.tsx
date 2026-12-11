@@ -4,6 +4,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
 import { toast } from "sonner";
 import { AndreaVisitApproval } from "@/components/crm/AndreaVisitApproval";
+import { isAndreaVisitPilotEnabled } from "@/components/crm/andrea-visit-pilot";
 import {
   DndContext,
   DragEndEvent,
@@ -79,6 +80,17 @@ export const Route = createFileRoute("/_vendedor/vendedores/crm")({
 
 function CrmPage() {
   const { user, isAdmin } = useAuth();
+  const [visitPilotEnabled, setVisitPilotEnabled] = useState(false);
+  useEffect(() => {
+    setVisitPilotEnabled(isAndreaVisitPilotEnabled({
+      enabled: import.meta.env.VITE_ANDREA_VISIT_APPROVAL,
+      pageOrigin: window.location.origin,
+      previewOrigin: import.meta.env.VITE_ANDREA_VISIT_PILOT_ORIGIN,
+      dbUrl: import.meta.env.VITE_SUPABASE_URL,
+      dbRef: import.meta.env.VITE_ANDREA_VISIT_PILOT_DB_REF,
+      dbKey: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY,
+    }));
+  }, []);
 
   const [stages, setStages] = useState<CrmStage[]>([]);
   const [deals, setDeals] = useState<CrmDeal[]>([]);
@@ -623,7 +635,7 @@ function CrmPage() {
         </div>
       </div>
 
-      {user && import.meta.env.VITE_ANDREA_VISIT_APPROVAL === "true" && (
+      {user && visitPilotEnabled && (
         <AndreaVisitApproval key={user.id} labels={visitLabels} />
       )}
 
