@@ -144,7 +144,7 @@ export function AndreaVisitApproval({ labels }: { labels: Map<string, DealLabel>
             <CalendarDays size={19} aria-hidden="true" /> Solicitudes de visita de Andrea
           </h2>
           <p className="mt-1 text-sm text-muted-foreground">
-            Piloto de visitas presenciales. Solo aparecen las solicitudes asignadas a tu cuenta de prueba.
+            Piloto de visitas presenciales. Solo aparecen las solicitudes de prueba asignadas a tu cuenta.
           </p>
         </div>
         <button type="button" disabled={loading || busy} onClick={() => void load()} className={neutralButton}>

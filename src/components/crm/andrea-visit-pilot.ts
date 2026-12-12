@@ -23,3 +23,26 @@ export function isAndreaVisitPilotEnabled(input: VisitPilotInputs): boolean {
     return false;
   }
 }
+
+
+const realCrmOrigins = new Set(["https://altumgroup.com.gt", "https://www.altumgroup.com.gt"]);
+const realDbUrl = "https://xbiltqfxyedlqadofclt.supabase.co";
+
+// This only permits checking the server-side allowlist; it never authorizes a user.
+export function canCheckAndreaVisitProductionPilot(input: Pick<VisitPilotInputs, "pageOrigin" | "dbUrl" | "dbKey">): boolean {
+  if (!input.pageOrigin || !realCrmOrigins.has(input.pageOrigin) ||
+      !input.dbUrl || !input.dbKey?.startsWith("sb_publishable_")) return false;
+  try {
+    return new URL(input.dbUrl).href === realDbUrl + "/";
+  } catch {
+    return false;
+  }
+}
+
+export function canShowAndreaVisitProductionPilot(input: {
+  currentUserId?: string;
+  checkedUserId?: string;
+  eligibility: unknown;
+}): boolean {
+  return !!input.currentUserId && input.currentUserId === input.checkedUserId && input.eligibility === true;
+}
