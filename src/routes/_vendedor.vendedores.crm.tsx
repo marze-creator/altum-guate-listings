@@ -3,6 +3,8 @@ import { useEffect, useMemo, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
 import { toast } from "sonner";
+import { AndreaVisitApproval } from "@/components/crm/AndreaVisitApproval";
+import { canCheckAndreaVisitProductionPilot, canShowAndreaVisitProductionPilot, isAndreaVisitPilotEnabled } from "@/components/crm/andrea-visit-pilot";
 import {
   DndContext,
   DragEndEvent,
@@ -78,6 +80,54 @@ export const Route = createFileRoute("/_vendedor/vendedores/crm")({
 
 function CrmPage() {
   const { user, isAdmin } = useAuth();
+  const pilotUserId = user?.id;
+  const [previewVisitPilot, setPreviewVisitPilot] = useState(false);
+  const [visitPilotAccess, setVisitPilotAccess] = useState<{ userId: string; eligible: boolean }>();
+  useEffect(() => {
+    const input = {
+      enabled: import.meta.env.VITE_ANDREA_VISIT_APPROVAL,
+      pageOrigin: window.location.origin,
+      previewOrigin: import.meta.env.VITE_ANDREA_VISIT_PILOT_ORIGIN,
+      dbUrl: import.meta.env.VITE_SUPABASE_URL,
+      dbRef: import.meta.env.VITE_ANDREA_VISIT_PILOT_DB_REF,
+      dbKey: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY,
+    };
+    setPreviewVisitPilot(isAndreaVisitPilotEnabled(input));
+    if (!pilotUserId || !canCheckAndreaVisitProductionPilot(input)) return;
+    let cancelled = false;
+    let generation = 0;
+    let request: AbortController | undefined;
+    const check = async () => {
+      request?.abort();
+      request = new AbortController();
+      const attempt = ++generation;
+      try {
+        const db = supabase as unknown as {
+          rpc(name: "andrea_visit_pilot_enabled"): {
+            abortSignal(signal: AbortSignal): PromiseLike<{ data: unknown; error: unknown }>;
+          };
+        };
+        const { data, error } = await db.rpc("andrea_visit_pilot_enabled").abortSignal(request.signal);
+        if (!cancelled && attempt === generation) setVisitPilotAccess({ userId: pilotUserId, eligible: !error && data === true });
+      } catch {
+        if (!cancelled && attempt === generation) setVisitPilotAccess({ userId: pilotUserId, eligible: false });
+      }
+    };
+    void check();
+    window.addEventListener("focus", check);
+    const timer = window.setInterval(check, 60_000);
+    return () => {
+      cancelled = true;
+      request?.abort();
+      window.removeEventListener("focus", check);
+      window.clearInterval(timer);
+    };
+  }, [pilotUserId]);
+  const visitPilotEnabled = previewVisitPilot || canShowAndreaVisitProductionPilot({
+    currentUserId: pilotUserId,
+    checkedUserId: visitPilotAccess?.userId,
+    eligibility: visitPilotAccess?.eligible,
+  });
 
   const [stages, setStages] = useState<CrmStage[]>([]);
   const [deals, setDeals] = useState<CrmDeal[]>([]);
@@ -251,6 +301,10 @@ function CrmPage() {
 
     return deals;
   }, [deals, isAdmin, sellerFilter, user?.id]);
+
+  const visitLabels = useMemo(() => new Map(
+    scopedDeals.map((deal) => [deal.id, { lead: deal.leads?.full_name, property: deal.properties?.title }] as const),
+  ), [scopedDeals]);
 
   const filteredDeals = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -617,6 +671,10 @@ function CrmPage() {
           </button>
         </div>
       </div>
+
+      {user && visitPilotEnabled && (
+        <AndreaVisitApproval key={user.id} labels={visitLabels} />
+      )}
 
       <div className="grid md:grid-cols-4 gap-4 mb-6">
         <Metric
