@@ -12,6 +12,18 @@ export const Route = createFileRoute("/_vendedor/vendedores/agenda")({
   component: AgendaPage,
 });
 
+type ConfirmedAndreaVisit = {
+  id: string;
+  scheduled_at: string;
+  end_at: string | null;
+  deal_id: string | null;
+  lead_id: string | null;
+  assigned_to_user_id: string;
+  andrea_visit_request_id: string;
+  leads?: { full_name: string } | null;
+  properties?: { title: string } | null;
+};
+const VISIT_SELECT = "id,scheduled_at,end_at,deal_id,lead_id,assigned_to_user_id,andrea_visit_request_id,leads(full_name),properties(title)";
 const ACTIVITY_SELECT = "id,title,type,status,notes,due_at,deal_id,lead_id,assigned_to_user_id,created_at,deals(id,title),leads(id,full_name,phone)";
 
 function getGuatemalaDayBounds(reference = new Date()) {
@@ -42,6 +54,8 @@ function getGuatemalaDayBounds(reference = new Date()) {
 function AgendaPage() {
   const { user } = useAuth();
   const [activities, setActivities] = useState<CrmActivity[]>([]);
+  const [confirmedVisits, setConfirmedVisits] = useState<ConfirmedAndreaVisit[]>([]);
+  const [visitsError, setVisitsError] = useState(false);
   const [completedCount, setCompletedCount] = useState(0);
   const [deals, setDeals] = useState<{ id: string; title: string }[]>([]);
   const [loading, setLoading] = useState(true);
@@ -60,7 +74,7 @@ function AgendaPage() {
 
     try {
       const { todayStartIso, tomorrowStartIso } = getGuatemalaDayBounds();
-      const [overdueResult, todayResult, upcomingResult, undatedResult, completedResult, dealsResult] = await Promise.all([
+      const [overdueResult, todayResult, upcomingResult, undatedResult, completedResult, dealsResult, visitsResult] = await Promise.all([
         db
           .from("activities")
           .select(ACTIVITY_SELECT)
@@ -92,6 +106,13 @@ function AgendaPage() {
           .select("id", { count: "exact", head: true })
           .eq("status", "completada"),
         db.from("deals").select("id,title").order("created_at", { ascending: false }).limit(200),
+        db.from("appointments")
+          .select(VISIT_SELECT)
+          .eq("assigned_to_user_id", user!.id)
+          .eq("status", "agendada")
+          .not("andrea_visit_request_id", "is", null)
+          .gte("scheduled_at", todayStartIso)
+          .order("scheduled_at", { ascending: true }),
       ]);
 
       const activityResults = [overdueResult, todayResult, upcomingResult, undatedResult];
@@ -100,6 +121,8 @@ function AgendaPage() {
         toast.error(firstError.message + ". Revisa si ya aplicaste la migración del CRM.");
       }
 
+      setVisitsError(Boolean(visitsResult.error));
+      setConfirmedVisits(visitsResult.error ? [] : (visitsResult.data ?? []) as ConfirmedAndreaVisit[]);
       setActivities(activityResults.flatMap((result) => result.data ?? []) as CrmActivity[]);
       setCompletedCount(completedResult.count ?? 0);
       setDeals((dealsResult.data ?? []) as { id: string; title: string }[]);
@@ -160,7 +183,13 @@ function AgendaPage() {
     const todayStartTime = todayStart.getTime();
     const tomorrowStartTime = tomorrowStart.getTime();
 
+    const visitToday = confirmedVisits.filter((item) => {
+      const at = Date.parse(item.scheduled_at);
+      return at >= todayStartTime && at < tomorrowStartTime;
+    });
+    const visitUpcoming = confirmedVisits.filter((item) => Date.parse(item.scheduled_at) >= tomorrowStartTime);
     return {
+      visitToday, visitUpcoming,
       overdue: activities.filter((item) => item.status !== "completada" && item.due_at && new Date(item.due_at).getTime() < todayStartTime),
       today: activities.filter((item) => {
         if (item.status === "completada" || !item.due_at) return false;
@@ -169,7 +198,7 @@ function AgendaPage() {
       }),
       upcoming: activities.filter((item) => item.status !== "completada" && (!item.due_at || new Date(item.due_at).getTime() >= tomorrowStartTime)),
     };
-  }, [activities]);
+  }, [activities, confirmedVisits]);
 
   return (
     <div className="container-altum py-10 max-w-6xl">
@@ -187,8 +216,8 @@ function AgendaPage() {
 
       <div className="grid md:grid-cols-4 gap-4 mb-6">
         <Metric label="Vencidas" value={String(grouped.overdue.length)} danger />
-        <Metric label="Hoy" value={String(grouped.today.length)} />
-        <Metric label="Próximas" value={String(grouped.upcoming.length)} />
+        <Metric label="Hoy" value={String(grouped.today.length + grouped.visitToday.length)} />
+        <Metric label="Próximas" value={String(grouped.upcoming.length + grouped.visitUpcoming.length)} />
         <Metric label="Completadas" value={String(completedCount)} />
       </div>
 
@@ -214,6 +243,9 @@ function AgendaPage() {
 
       {loading ? <p className="text-center py-16 text-muted-foreground">Cargando agenda…</p> : (
         <div className="space-y-8">
+          {visitsError && <p className="text-sm text-red-700" role="alert">No se pudieron cargar las visitas confirmadas. Pulse Actualizar.</p>}
+          {!visitsError && <VisitSection title="Visitas confirmadas · Hoy" visits={grouped.visitToday} />}
+          {!visitsError && <VisitSection title="Visitas confirmadas · Próximas" visits={grouped.visitUpcoming} />}
           <Section title="Vencidas" items={grouped.overdue} onComplete={completeActivity} onOpen={(item) => item.deal_id && setOpenContext({ dealId: item.deal_id, activityId: item.id })} empty="Sin tareas vencidas." />
           <Section title="Hoy" items={grouped.today} onComplete={completeActivity} onOpen={(item) => item.deal_id && setOpenContext({ dealId: item.deal_id, activityId: item.id })} empty="Sin tareas para hoy." />
           <Section title="Próximas" items={grouped.upcoming} onComplete={completeActivity} onOpen={(item) => item.deal_id && setOpenContext({ dealId: item.deal_id, activityId: item.id })} empty="Sin próximas tareas." />
@@ -233,6 +265,22 @@ function AgendaPage() {
       )}
     </div>
   );
+}
+
+function VisitSection({ title, visits }: { title: string; visits: ConfirmedAndreaVisit[] }) {
+  if (!visits.length) return null;
+  const dtf = new Intl.DateTimeFormat("es-GT", {
+    dateStyle: "full", timeStyle: "short", timeZone: "America/Guatemala",
+  });
+  return <section className="space-y-3">
+    <h2 className="font-display text-xl text-primary">{title}</h2>
+    {visits.map((visit) => <article key={visit.id} className="rounded-sm border border-border bg-card p-4">
+      <div className="flex items-center gap-2 text-sm text-green-700"><CheckCircle2 size={16} /> Visita agendada</div>
+      <p className="font-display font-semibold text-primary mt-2">{visit.leads?.full_name || "Cliente sin nombre"} · {visit.properties?.title || "Inmueble registrado"}</p>
+      <p className="text-sm text-muted-foreground mt-1">{dtf.format(new Date(visit.scheduled_at))} (Guatemala)</p>
+      {visit.end_at && <p className="text-xs text-muted-foreground">Termina {dtf.format(new Date(visit.end_at))}</p>}
+    </article>)}
+  </section>;
 }
 
 function Metric({ label, value, danger }: { label: string; value: string; danger?: boolean }) {
